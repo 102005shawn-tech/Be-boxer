@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Boxing Reaction Trainer - AR 拳擊反應訓練器</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- MediaPipe Libraries for High-Speed Hand Tracking -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <style>
+    /* ===== FILE: style.css ===== */
+    @import url('https://fonts.googleapis.com/css2?family=Teko:wght@600;700&family=Noto+Sans+TC:wght@500;700;900&display=swap');
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body {
+      font-family: 'Noto Sans TC', sans-serif;
+      background-color: #050811;
+      color: #ffffff;
+      touch-action: manipulation;
+      overflow: hidden;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    .font-teko {
+      font-family: 'Teko', sans-serif;
+    }
+
+    /* Glassmorphism elements */
+    .glass-card {
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.7);
+    }
+
+    /* Pulse Alert Animation for Defense Warning */
+    @keyframes defenseFlash {
+      0% { opacity: 0.3; transform: scale(0.95); }
+      50% { opacity: 1; transform: scale(1.05); }
+      100% { opacity: 0.3; transform: scale(0.95); }
+    }
+
+    .defense-alert-active {
+      animation: defenseFlash 0.25s infinite ease-in-out;
+    }
+
+    /* Camera Screen Hit Flash Shake Effect */
+    @keyframes screenShake {
+      0% { transform: translate(0, 0) rotate(0deg); }
+      20% { transform: translate(-12px, 8px) rotate(-1deg); }
+      40% { transform: translate(12px, -8px) rotate(1deg); }
+      60% { transform: translate(-8px, -8px) rotate(-0.5deg); }
+      80% { transform: translate(8px, 8px) rotate(0.5deg); }
+      100% { transform: translate(0, 0) rotate(0deg); }
+    }
+
+    .hit-shake {
+      animation: screenShake 0.35s ease-in-out;
+    }
+
+    /* AR Viewport and Video layer synchronization */
+    .ar-viewport {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background-color: #000000;
+    }
+
+    #webcam-video, #ar-canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1); /* Mirror camera feed for natural interaction */
+    }
+
+    #ar-canvas {
+      z-index: 10;
+      pointer-events: auto;
+    }
+
+    /* Screen Hit Flash Overlay */
+    #hit-overlay {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle, rgba(239,68,68,0.6) 0%, rgba(185,28,28,0.9) 100%);
+      z-index: 25;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s ease-out;
+    }
+  </style>
+</head>
+<body class="relative flex flex-col justify-center items-center bg-slate-950">
+
+  <!-- Screen 1: Start Screen (首頁) -->
+  <div id="start-screen" class="fixed inset-0 z-50 flex flex-col items-center justify-between p-6 md:p-10 bg-slate-950/95 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-900 via-slate-950 to-black">
+    
+    <!-- Top Header Bar -->
+    <div class="w-full max-w-4xl flex justify-between items-center pt-2">
+      <div class="flex items-center space-x-2">
+        <span class="text-red-500 text-3xl">🥊</span>
+        <span class="text-2xl font-bold tracking-wider font-teko text-slate-100 uppercase">BOXING REACTION AR</span>
+      </div>
+      <div class="px-3 py-1 rounded-full bg-red-950/60 text-xs font-semibold text-red-400 border border-red-800/50">
+        High-FPS AI Tracking
+      </div>
+    </div>
+
+    <!-- Center Glove Box & Start Controls -->
+    <div class="flex flex-col items-center justify-center text-center space-y-6 my-auto w-full max-w-md">
+      
+      <!-- Glove Illustration Box -->
+      <div class="relative group">
+        <div class="absolute -inset-1 bg-gradient-to-r from-red-600 to-amber-500 rounded-3xl blur opacity-50 group-hover:opacity-90 transition duration-500"></div>
+        <div class="relative glass-card p-8 rounded-3xl border border-white/20 flex flex-col items-center justify-center min-w-[260px]">
+          <svg class="w-32 h-32 md:w-36 md:h-36 text-red-500 drop-shadow-[0_0_25px_rgba(239,68,68,0.8)] transform -rotate-6 transition hover:scale-105 duration-300" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M19 10c0-1.1-.9-2-2-2h-1V6c0-2.21-1.79-4-4-4S8 3.79 8 6v2H7c-1.1 0-2 .9-2 2v7c0 2.76 2.24 5 5 5h4c2.76 0 5-2.24 5-5v-7zm-9-4c0-1.1.9-2 2-2s2 .9 2 2v2h-4V6zm7 11c0 1.65-1.35 3-3 3h-4c-1.65 0-3-1.35-3-3v-5h10v5z"/>
+            <circle cx="9" cy="11" r="2" fill="#ffffff" opacity="0.9"/>
+          </svg>
+          <div class="text-xl font-bold font-teko tracking-wider text-slate-200 mt-2">AR REAL-TIME FIGHTER</div>
+        </div>
+      </div>
+
+      <!-- Start Button -->
+      <button id="start-btn" class="w-full py-4 text-2xl font-bold font-teko tracking-widest bg-gradient-to-r from-red-600 via-red-500 to-amber-500 hover:from-red-500 hover:to-amber-400 text-white rounded-2xl shadow-xl shadow-red-900/40 transform active:scale-95 transition duration-150">
+        START TRAINING
+      </button>
+
+      <!-- Camera Settings Toggle -->
+      <label class="flex items-center space-x-3 text-sm text-slate-300 cursor-pointer bg-slate-900/90 px-4 py-2.5 rounded-xl border border-slate-800 hover:border-slate-700 transition">
+        <input type="checkbox" id="camera-toggle" checked class="w-4 h-4 text-red-600 rounded focus:ring-red-500 border-slate-700 bg-slate-800">
+        <span>開啟 WebCam 極速手部追蹤 (點擊備用)</span>
+      </label>
+
+    </div>
+
+    <!-- Bottom Signature -->
+    <div class="w-full max-w-4xl flex justify-between items-end border-t border-slate-800/80 pt-4">
+      <div class="text-xs text-slate-400">
+        訓練項目：反應速度 | 左右直拳 | 敵拳動態閃躲
+      </div>
+      <div class="glass-card px-4 py-1.5 rounded-lg border border-amber-500/30 text-sm font-bold text-amber-400 shadow-inner">
+        Made by Shawn
+      </div>
+    </div>
+  </div>
+
+  <!-- Screen 2: Game Screen (遊戲畫面) -->
+  <div id="game-screen" class="relative w-screen h-screen hidden overflow-hidden">
+    
+    <!-- Red Damage Flash Overlay -->
+    <div id="hit-overlay"></div>
+
+    <!-- AR Viewport Video & Canvas Container -->
+    <div id="ar-viewport-container" class="ar-viewport">
+      <video id="webcam-video" autoplay playsinline muted></video>
+      <canvas id="ar-canvas"></canvas>
+    </div>
+
+    <!-- Top HUD Bar Overlay -->
+    <div class="absolute top-4 left-0 right-0 z-30 px-4 md:px-8 flex justify-between items-center pointer-events-none">
+      
+      <!-- Score Display -->
+      <div class="glass-card px-4 py-2 rounded-2xl border border-white/20 flex items-center space-x-3 pointer-events-auto">
+        <span class="text-2xl">🔥</span>
+        <div>
+          <div class="text-[10px] text-slate-400 uppercase tracking-widest font-bold">SCORE</div>
+          <div id="score-text" class="text-2xl font-black font-teko leading-none text-amber-400">0</div>
+        </div>
+      </div>
+
+      <!-- Round & Timer Header -->
+      <div class="glass-card px-6 py-2 rounded-full border border-red-500/40 text-center pointer-events-auto shadow-lg shadow-red-950/50">
+        <div id="round-text" class="text-2xl md:text-3xl font-extrabold font-teko text-red-500 tracking-wider">
+          Round <span id="round-num">1</span>
+        </div>
+        <div id="timer-text" class="text-sm font-mono text-slate-200 font-bold -mt-1">
+          00:30
+        </div>
+      </div>
+
+      <!-- Pause Button -->
+      <button id="pause-btn" class="glass-card px-4 py-2.5 rounded-2xl border border-white/20 hover:bg-slate-800/80 text-white font-bold text-sm flex items-center space-x-2 pointer-events-auto active:scale-95 transition">
+        <span>⏸️</span>
+        <span class="hidden sm:inline">暫停</span>
+      </button>
+
+    </div>
+
+    <!-- Inbound Punch Defense Alert Banner -->
+    <div id="defense-banner" class="absolute top-24 left-1/2 transform -translate-x-1/2 z-30 hidden pointer-events-none w-11/12 max-w-md">
+      <div class="glass-card bg-red-950/90 border-2 border-red-500 p-3 rounded-2xl text-center defense-alert-active shadow-2xl">
+        <div class="text-red-400 font-black font-teko text-3xl tracking-wider flex items-center justify-center space-x-2">
+          <span>⚠️</span>
+          <span>ENEMY PUNCH FLYING IN - DODGE!</span>
+          <span>⚠️</span>
+        </div>
+        <div class="text-xs text-red-200 font-medium">觀察飛過來的敵拳並快速閃躲或舉拳防禦！</div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Pause Modal -->
+  <div id="pause-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-md hidden flex flex-col justify-center items-center p-6">
+    <div class="glass-card p-8 rounded-3xl max-w-sm w-full text-center space-y-6 border border-white/20">
+      <h2 class="text-4xl font-extrabold font-teko text-amber-400 tracking-wider">GAME PAUSED</h2>
+      <div class="space-y-3">
+        <button id="resume-btn" class="w-full py-3 bg-red-600 hover:bg-red-500 text-white rounded-xl font-bold tracking-wider font-teko text-xl transition">
+          CONTINUE
+        </button>
+        <button id="restart-btn" class="w-full py-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl font-bold tracking-wider font-teko text-xl border border-slate-700 transition">
+          RESTART
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Over Summary Modal -->
+  <div id="summary-modal" class="fixed inset-0 z-50 bg-black/90 backdrop-blur-md hidden flex flex-col justify-center items-center p-6">
+    <div class="glass-card p-8 rounded-3xl max-w-md w-full text-center space-y-6 border border-amber-500/40">
+      <div class="text-5xl">🏆</div>
+      <h2 class="text-4xl font-black font-teko text-amber-400 tracking-wider">TRAINING COMPLETE!</h2>
+      
+      <div class="grid grid-cols-2 gap-4 py-2">
+        <div class="bg-slate-900/80 p-3 rounded-xl border border-slate-800">
+          <div class="text-xs text-slate-400">總得分</div>
+          <div id="final-score" class="text-3xl font-black font-teko text-amber-400">0</div>
+        </div>
+        <div class="bg-slate-900/80 p-3 rounded-xl border border-slate-800">
+          <div class="text-xs text-slate-400">擊中次數</div>
+          <div id="final-hits" class="text-3xl font-black font-teko text-emerald-400">0</div>
+        </div>
+      </div>
+
+      <button id="play-again-btn" class="w-full py-4 bg-gradient-to-r from-red-600 to-amber-500 hover:from-red-500 hover:to-amber-400 text-white rounded-2xl font-bold tracking-widest font-teko text-2xl shadow-lg transition">
+        PLAY AGAIN
+      </button>
+    </div>
+  </div>
+
+  <script>
+    /* ===== FILE: audio.js ===== */
+    class SoundFX {
+      constructor() {
+        this.ctx = null;
+      }
+
+      init() {
+        if (!this.ctx) {
+          this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+      }
+
+      playHit() {
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(240, this.ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(30, this.ctx.currentTime + 0.12);
+        gain.gain.setValueAtTime(1.0, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.12);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + 0.12);
+      }
+
+      playEnemyPunchSound() {
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(150, this.ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(450, this.ctx.currentTime + 0.3);
+        gain.gain.setValueAtTime(0.6, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.35);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + 0.35);
+      }
+
+      playImpactHurt() {
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(120, this.ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(20, this.ctx.currentTime + 0.3);
+        gain.gain.setValueAtTime(0.8, this.ctx.currentTime);
+        gain.gain.linearRampToValueAtTime(0.01, this.ctx.currentTime + 0.3);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + 0.3);
+      }
+
+      playBell() {
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(850, this.ctx.currentTime);
+        gain.gain.setValueAtTime(0.9, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 1.2);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + 1.2);
+      }
+    }
+
+    const soundFX = new SoundFX();
+
+    /* ===== FILE: camera.js & detection.js ===== */
+    let cameraInstance = null;
+    let handsDetector = null;
+    let rawHandPositions = [];
+    let smoothedHandPositions = []; // Smooth interpolated hand coordinates for zero-lag feeling
+    let isFrameProcessing = false;
+
+    async function initCameraAndTracking() {
+      if (!cameraToggle.checked) return true;
+
+      try {
+        handsDetector = new Hands({
+          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        // OPTIMIZATION: modelComplexity 0 = Lite version (Max speed, ultra-low latency)
+        handsDetector.setOptions({
+          maxNumHands: 2,
+          modelComplexity: 0,
+          minDetectionConfidence: 0.4,
+          minTrackingConfidence: 0.4
+        });
+
+        handsDetector.onResults((results) => {
+          rawHandPositions = [];
+          if (results.multiHandLandmarks) {
+            for (const landmarks of results.multiHandLandmarks) {
+              const knuckle = landmarks[9]; // MCP Index Knuckle for Fist center
+              rawHandPositions.push({
+                x: knuckle.x * canvasElement.width,
+                y: knuckle.y * canvasElement.height
+              });
+            }
+          }
+          isFrameProcessing = false;
+        });
+
+        cameraInstance = new Camera(videoElement, {
+          onFrame: async () => {
+            // Frame drop strategy to prevent MediaPipe queue lag
+            if (isGameActive && !isPaused && !isFrameProcessing) {
+              isFrameProcessing = true;
+              await handsDetector.send({ image: videoElement });
+            }
+          },
+          width: 640,  // Lower resolution feed internally for faster AI processing speed
+          height: 480
+        });
+
+        await cameraInstance.start();
+        return true;
+      } catch (err) {
+        console.warn("Camera access failed or denied. Falling back to fast touch mode.", err);
+        return false;
+      }
+    }
+
+    // Exponential Moving Average Interpolation for snappy & smooth movement
+    function updateSmoothedHandPositions() {
+      if (rawHandPositions.length === 0) {
+        smoothedHandPositions = [];
+        return;
+      }
+
+      for (let i = 0; i < rawHandPositions.length; i++) {
+        if (!smoothedHandPositions[i]) {
+          smoothedHandPositions[i] = { x: rawHandPositions[i].x, y: rawHandPositions[i].y };
+        } else {
+          // Alpha = 0.65 -> High responsiveness with minor smoothing filter
+          smoothedHandPositions[i].x += (rawHandPositions[i].x - smoothedHandPositions[i].x) * 0.65;
+          smoothedHandPositions[i].y += (rawHandPositions[i].y - smoothedHandPositions[i].y) * 0.65;
+        }
+      }
+      smoothedHandPositions.length = rawHandPositions.length;
+    }
+
+    /* ===== FILE: main.js ===== */
+    let currentRound = 1;
+    const maxRounds = 3;
+    let roundTimeRemaining = 30;
+    let score = 0;
+    let totalHits = 0;
+    let gameTimer = null;
+    let isPaused = false;
+    let isGameActive = false;
+
+    // Target Pad
+    let activeTarget = null;
+    let hitParticles = [];
+
+    // 3D Flying Enemy Punch Event
+    let incomingPunch = null; // { x, y, progress, maxRadius, side, duration }
+
+    // DOM Elements
+    const startScreen = document.getElementById('start-screen');
+    const gameScreen = document.getElementById('game-screen');
+    const startBtn = document.getElementById('start-btn');
+    const pauseBtn = document.getElementById('pause-btn');
+    const cameraToggle = document.getElementById('camera-toggle');
+
+    const scoreText = document.getElementById('score-text');
+    const roundNumText = document.getElementById('round-num');
+    const timerText = document.getElementById('timer-text');
+    const defenseBanner = document.getElementById('defense-banner');
+    const hitOverlay = document.getElementById('hit-overlay');
+    const arViewportContainer = document.getElementById('ar-viewport-container');
+
+    const pauseModal = document.getElementById('pause-modal');
+    const resumeBtn = document.getElementById('resume-btn');
+    const restartBtn = document.getElementById('restart-btn');
+
+    const summaryModal = document.getElementById('summary-modal');
+    const finalScoreText = document.getElementById('final-score');
+    const finalHitsText = document.getElementById('final-hits');
+    const playAgainBtn = document.getElementById('play-again-btn');
+
+    const videoElement = document.getElementById('webcam-video');
+    const canvasElement = document.getElementById('ar-canvas');
+    const ctx = canvasElement.getContext('2d');
+
+    function syncCanvasDimensions() {
+      if (canvasElement.clientWidth !== canvasElement.width || canvasElement.clientHeight !== canvasElement.height) {
+        canvasElement.width = canvasElement.clientWidth || window.innerWidth;
+        canvasElement.height = canvasElement.clientHeight || window.innerHeight;
+      }
+    }
+    window.addEventListener('resize', syncCanvasDimensions);
+
+    startBtn.addEventListener('click', async () => {
+      soundFX.init();
+      soundFX.playBell();
+      
+      startScreen.classList.add('hidden');
+      gameScreen.classList.remove('hidden');
+      syncCanvasDimensions();
+
+      await initCameraAndTracking();
+
+      score = 0;
+      totalHits = 0;
+      currentRound = 1;
+      isGameActive = true;
+
+      updateHUD();
+      startRound();
+      requestAnimationFrame(renderLoop);
+    });
+
+    function startRound() {
+      roundTimeRemaining = 30;
+      spawnNewTarget();
+      
+      if (gameTimer) clearInterval(gameTimer);
+      gameTimer = setInterval(() => {
+        if (!isPaused && isGameActive) {
+          roundTimeRemaining--;
+          updateHUD();
+
+          // Trigger Enemy Incoming Flying Punch (22% chance per sec)
+          if (Math.random() < 0.22 && !incomingPunch) {
+            triggerIncomingPunchEvent();
+          }
+
+          if (roundTimeRemaining <= 0) {
+            nextRound();
+          }
+        }
+      }, 1000);
+    }
+
+    function nextRound() {
+      soundFX.playBell();
+      if (currentRound < maxRounds) {
+        currentRound++;
+        updateHUD();
+        startRound();
+      } else {
+        finishGame();
+      }
+    }
+
+    function finishGame() {
+      isGameActive = false;
+      clearInterval(gameTimer);
+      finalScoreText.innerText = score;
+      finalHitsText.innerText = totalHits;
+      summaryModal.classList.remove('hidden');
+    }
+
+    function updateHUD() {
+      scoreText.innerText = score;
+      roundNumText.innerText = currentRound;
+      const secs = roundTimeRemaining < 10 ? `0${roundTimeRemaining}` : roundTimeRemaining;
+      timerText.innerText = `00:${secs}`;
+    }
+
+    function spawnNewTarget() {
+      syncCanvasDimensions();
+      const w = canvasElement.width;
+      const h = canvasElement.height;
+      if (w === 0 || h === 0) return;
+
+      const isLeft = activeTarget ? (activeTarget.side === 'right') : (Math.random() < 0.5);
+      const marginX = w * 0.18;
+      const marginY = h * 0.22;
+
+      const minX = isLeft ? marginX : (w / 2 + 40);
+      const maxX = isLeft ? (w / 2 - 40) : (w - marginX);
+
+      activeTarget = {
+        x: minX + Math.random() * (maxX - minX),
+        y: marginY + Math.random() * (h - marginY * 2),
+        radius: 52,
+        side: isLeft ? 'left' : 'right',
+        pulse: 0,
+        type: Math.random() < 0.5 ? 'JAB' : 'HOOK'
+      };
+    }
+
+    // Trigger 3D Flying Punch Effect coming at player's screen
+    function triggerIncomingPunchEvent() {
+      soundFX.playEnemyPunchSound();
+      defenseBanner.classList.remove('hidden');
+
+      const isLeft = Math.random() < 0.5;
+      const startX = isLeft ? canvasElement.width * 0.3 : canvasElement.width * 0.7;
+      const startY = canvasElement.height * 0.4;
+
+      incomingPunch = {
+        x: startX,
+        y: startY,
+        progress: 0, // 0 (far away) -> 1.0 (hits screen)
+        speed: 0.022, // Fly speed
+        side: isLeft ? 'LEFT HOOK' : 'RIGHT JAB'
+      };
+    }
+
+    // Execute Screen Impact Flash & Shake when enemy punch lands
+    function executePlayerTakeHit() {
+      soundFX.playImpactHurt();
+      hitOverlay.style.opacity = '1';
+      arViewportContainer.classList.add('hit-shake');
+
+      setTimeout(() => {
+        hitOverlay.style.opacity = '0';
+        arViewportContainer.classList.remove('hit-shake');
+      }, 350);
+    }
+
+    // Main AR Rendering Loop
+    function renderLoop() {
+      if (!isGameActive) return;
+
+      syncCanvasDimensions();
+      ctx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+      if (!isPaused) {
+        updateSmoothedHandPositions();
+
+        // 1. Render Active AR Target Pad
+        if (activeTarget) {
+          activeTarget.pulse += 0.08;
+          const pulseRadius = activeTarget.radius + Math.sin(activeTarget.pulse) * 6;
+
+          ctx.save();
+          ctx.shadowColor = activeTarget.side === 'left' ? '#ff2a2a' : '#2a85ff';
+          ctx.shadowBlur = 25;
+
+          // Target Base Circle
+          ctx.beginPath();
+          ctx.arc(activeTarget.x, activeTarget.y, pulseRadius, 0, Math.PI * 2);
+          ctx.fillStyle = activeTarget.side === 'left' ? 'rgba(220, 38, 38, 0.88)' : 'rgba(37, 99, 235, 0.88)';
+          ctx.fill();
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 5;
+          ctx.stroke();
+
+          // Bullseye
+          ctx.beginPath();
+          ctx.arc(activeTarget.x, activeTarget.y, pulseRadius * 0.45, 0, Math.PI * 2);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fill();
+
+          ctx.restore();
+
+          // Type Tag
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '900 20px "Teko", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(activeTarget.type, activeTarget.x, activeTarget.y - pulseRadius - 14);
+        }
+
+        // 2. Render 3D Flying Enemy Punch Effect (如果敵拳正飛過來)
+        if (incomingPunch) {
+          incomingPunch.progress += incomingPunch.speed;
+
+          // Calculate 3D Zoom Scale (from small dot to huge punch filling screen)
+          const scaleRadius = 25 + incomingPunch.progress * incomingPunch.progress * 220;
+          const currentAlpha = Math.min(1.0, incomingPunch.progress * 1.5);
+
+          ctx.save();
+          
+          // Red Threat Glow Aura
+          ctx.shadowColor = '#ef4444';
+          ctx.shadowBlur = 40;
+
+          // Motion Blur Trail Rings
+          ctx.beginPath();
+          ctx.arc(incomingPunch.x, incomingPunch.y, scaleRadius * 1.25, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(239, 68, 68, ${currentAlpha * 0.4})`;
+          ctx.lineWidth = 8;
+          ctx.stroke();
+
+          // Giant Incoming Punch Circle
+          ctx.beginPath();
+          ctx.arc(incomingPunch.x, incomingPunch.y, scaleRadius, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(185, 28, 28, ${currentAlpha * 0.9})`;
+          ctx.fill();
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 6;
+          ctx.stroke();
+
+          // Flying Fist SVG / Emoji Graphic
+          ctx.font = `${Math.floor(scaleRadius * 1.1)}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('🥊', incomingPunch.x, incomingPunch.y);
+
+          ctx.restore();
+
+          // Check if player blocked/parried the incoming fist with their hands
+          for (const hand of smoothedHandPositions) {
+            const distToEnemyFist = Math.hypot(hand.x - incomingPunch.x, hand.y - incomingPunch.y);
+            if (distToEnemyFist < scaleRadius + 30) {
+              // Successfully Defended / Parried!
+              soundFX.playHit();
+              score += 15; // Bonus defense points
+              updateHUD();
+              incomingPunch = null;
+              defenseBanner.classList.add('hidden');
+              break;
+            }
+          }
+
+          // If punch hits player screen (progress >= 1.0)
+          if (incomingPunch && incomingPunch.progress >= 1.0) {
+            executePlayerTakeHit();
+            incomingPunch = null;
+            defenseBanner.classList.add('hidden');
+          }
+        }
+
+        // 3. Render High-Speed Player Gloves
+        for (const hand of smoothedHandPositions) {
+          ctx.save();
+          ctx.shadowColor = '#fbbf24';
+          ctx.shadowBlur = 20;
+
+          ctx.beginPath();
+          ctx.arc(hand.x, hand.y, 26, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(245, 158, 11, 0.92)';
+          ctx.fill();
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 4;
+          ctx.stroke();
+
+          // Player Glove Emoji
+          ctx.font = '24px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('🥊', hand.x, hand.y);
+          ctx.restore();
+
+          // Collision Detection with Target Pad
+          if (activeTarget) {
+            const dist = Math.hypot(hand.x - activeTarget.x, hand.y - activeTarget.y);
+            if (dist < activeTarget.radius + 26) {
+              registerHit(activeTarget.x, activeTarget.y);
+            }
+          }
+        }
+
+        // 4. Render Particle Sparks
+        for (let i = hitParticles.length - 1; i >= 0; i--) {
+          const p = hitParticles[i];
+          p.x += p.vx;
+          p.y += p.vy;
+          p.alpha -= 0.05;
+
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(251, 191, 36, ${Math.max(0, p.alpha)})`;
+          ctx.fill();
+
+          if (p.alpha <= 0) hitParticles.splice(i, 1);
+        }
+      }
+
+      requestAnimationFrame(renderLoop);
+    }
+
+    function registerHit(x, y) {
+      soundFX.playHit();
+      score += 10;
+      totalHits++;
+      updateHUD();
+
+      // Create explosion particles
+      for (let i = 0; i < 12; i++) {
+        hitParticles.push({
+          x: x,
+          y: y,
+          vx: (Math.random() - 0.5) * 16,
+          vy: (Math.random() - 0.5) * 16,
+          size: Math.random() * 6 + 3,
+          alpha: 1.0
+        });
+      }
+
+      spawnNewTarget();
+    }
+
+    // Touch / Mouse Fallback Support
+    canvasElement.addEventListener('pointerdown', (e) => {
+      if (!isGameActive || isPaused) return;
+      const rect = canvasElement.getBoundingClientRect();
+      const rawX = e.clientX - rect.left;
+      const x = canvasElement.width - rawX; // Flip x due to transform scaleX(-1)
+      const y = e.clientY - rect.top;
+
+      // Parrying incoming punch by clicking
+      if (incomingPunch) {
+        const distPunch = Math.hypot(x - incomingPunch.x, y - incomingPunch.y);
+        if (distPunch < 100) {
+          soundFX.playHit();
+          score += 15;
+          updateHUD();
+          incomingPunch = null;
+          defenseBanner.classList.add('hidden');
+          return;
+        }
+      }
+
+      // Hitting Target
+      if (activeTarget) {
+        const dist = Math.hypot(x - activeTarget.x, y - activeTarget.y);
+        if (dist < activeTarget.radius + 20) {
+          registerHit(activeTarget.x, activeTarget.y);
+        }
+      }
+    });
+
+    // Modal Controls
+    pauseBtn.addEventListener('click', () => {
+      isPaused = true;
+      pauseModal.classList.remove('hidden');
+    });
+
+    resumeBtn.addEventListener('click', () => {
+      isPaused = false;
+      pauseModal.classList.add('hidden');
+    });
+
+    restartBtn.addEventListener('click', () => {
+      location.reload();
+    });
+
+    playAgainBtn.addEventListener('click', () => {
+      location.reload();
+    });
+  </script>
+</body>
+</html>
