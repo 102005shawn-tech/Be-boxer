@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Be-boxer | 拳擊反應訓練器</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- MediaPipe Hands & Camera Utils -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+</head>
+<body>
+
+  <!-- Screen 1: 首頁 -->
+  <div id="start-screen" class="screen active">
+    <div class="logo-box">
+      <div class="glove-icon">🥊</div>
+    </div>
+    <button id="start-btn">START</button>
+    <div class="signature">Made by Shawn</div>
+  </div>
+
+  <!-- Screen 2: 遊戲訓練畫面 -->
+  <div id="game-screen" class="screen">
+    <!-- 頂部 HUD -->
+    <div class="hud-top">
+      <div id="round-display" class="hud-box">Round 1</div>
+      <div id="timer-display" class="hud-box">30s</div>
+      <button id="pause-btn" class="hud-btn">⏸️ 暫停</button>
+    </div>
+
+    <!-- 分數與 Hit 提示 -->
+    <div class="hud-stats">
+      <div id="score-display">SCORE: 0</div>
+    </div>
+
+    <!-- 視訊與 Canvas 遊戲繪製層 -->
+    <div class="canvas-container" id="canvas-container">
+      <video id="webcam" autoplay playsinline></video>
+      <canvas id="game-canvas"></canvas>
+    </div>
+  </div>
+
+  <!-- 載入模組腳本 -->
+  <script src="audio.js"></script>
+  <script src="camera.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>
